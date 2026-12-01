@@ -45,6 +45,36 @@ def occupancy(raw, wish):
     return maximum
 
 
+def capacity_of(row):
+    capacity = row['attributes'].get('capacity', 1)
+    if type(capacity) is not int or capacity <= 0:
+        return 'NO_CAPACITY', None
+    if capacity > 5000:
+        return 'INVALID_CAPACITY', None
+    return None, capacity
+
+
+def window_free_of_busy(row, wish):
+    holds = span_set(row['attributes'].get('busy', []))
+    return any(gap.start == wish.start and gap.end == wish.end
+               for gap in available_span(holds, wish.start, wish.end))
+
+
+def blackout_hit(rules, region, wish):
+    local = rules.blackout.get(region, ())
+    global_hold = rules.blackout.get('all', ())
+    return intersect(local, wish) or intersect(global_hold, wish)
+
+
+def capacity_denial(row, wish):
+    reason, capacity = capacity_of(row)
+    if reason:
+        return reason
+    if occupancy(row['attributes'].get('reservations', []), wish) >= capacity:
+        return 'CAPACITY_ALREADY_ALLOCATED'
+    return None
+
+
 def evaluate(row, request, rules):
     end = request.at + rules.duration
     if end > row['ends']:
@@ -54,19 +84,37 @@ def evaluate(row, request, rules):
         target = request.facets.get(facet)
         if target and target != row['facets'].get(facet):
             return 'INCOMPATIBLE_FULFILLMENT'
-    local = rules.blackout.get(request.region, ())
-    global_hold = rules.blackout.get('all', ())
-    if intersect(local, wish) or intersect(global_hold, wish):
+    if blackout_hit(rules, request.region, wish):
         return 'REGIONAL_BLACKOUT'
-    local_hold = span_set(row['attributes'].get('busy', []))
-    if not any(gap.start == wish.start and gap.end == wish.end for gap in available_span(local_hold, wish.start, wish.end)):
+    return capacity_of(row)[0]
+
+
+def schedule_windows(request, rules, lead, assembly):
+    """预装与施工占窗：adapter assembly occupies [at, at+assembly), the on-site
+    construction window starts only after travel and assembly are deducted."""
+    segments = []
+    if assembly > 0:
+        segments.append(Window(request.at, request.at + assembly))
+    start = request.at + lead
+    segments.append(Window(start, start + rules.duration))
+    return segments
+
+
+def segment_denial(row, request, rules, wish):
+    if wish.end > row['ends']:
+        return 'INSUFFICIENT_SLOT_DURATION'
+    if blackout_hit(rules, request.region, wish):
+        return 'REGIONAL_BLACKOUT'
+    if not window_free_of_busy(row, wish):
         return 'SLOT_IN_USE'
-    capacity = row['attributes'].get('capacity', 1)
-    if type(capacity) is not int or capacity <= 0:
-        return 'NO_CAPACITY'
-    if capacity>5000:
-        return 'INVALID_CAPACITY'
-    reserved = occupancy(row['attributes'].get('reservations',[]), wish)
-    if reserved >= capacity:
-        return 'CAPACITY_ALREADY_ALLOCATED'
+    return capacity_denial(row, wish)
+
+
+def evaluate_schedule(row, request, rules, lead, assembly):
+    """Verify the pre-assembly and construction occupancy windows separately;
+    any segment hitting busy, blackout, full capacity or end-of-shift refuses."""
+    for wish in schedule_windows(request, rules, lead, assembly):
+        reason = segment_denial(row, request, rules, wish)
+        if reason:
+            return reason
     return None

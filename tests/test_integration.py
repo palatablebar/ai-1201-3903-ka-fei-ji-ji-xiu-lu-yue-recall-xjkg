@@ -9,6 +9,16 @@ from brewrescue.http_api import Server
 from tests.fixture import Base, DEGRADED, QUERY, REGISTRY
 
 
+def timing_registry(adapter_minutes):
+    registry = json.loads(json.dumps(REGISTRY))
+    registry['policy']['operation'] = {
+        'max_travel': 720,
+        'adapter_routes': [
+            {'source':'r12','target':'r14','adapter':'coupler12','minutes':adapter_minutes}],
+    }
+    return registry
+
+
 class TestEntryPoint(Base):
     def test_cli_demo_applies_correction_with_quarantine(self):
         output = subprocess.check_output([sys.executable,'-m','brewrescue','demo','--degraded'], text=True)
@@ -50,3 +60,19 @@ class TestEntryPoint(Base):
                 server.shutdown()
                 runner.join(timeout=3)
         self.assertEqual(self.restart().status()['version'], 2)
+
+    def test_timing_rule_update_invalidates_cached_ranking(self):
+        query = dict(QUERY, facets={**QUERY['facets'], 'connector':'r14'})
+        self.desk.catalog.promote(timing_registry(8))
+        before = self.desk.find(query)
+        self.assertEqual(before['epoch'], 1)
+        lead_before = [e for item in before['items'] for e in item['evidence']
+                       if e['type']=='operator_check'][0]['lead_minutes']
+        # 上游耗时规则更新：adapter assembly 8 -> 100 minutes
+        self.desk.catalog.promote(dict(timing_registry(100), expected_epoch=1))
+        after = self.desk.find(query)
+        lead_after = [e for item in after['items'] for e in item['evidence']
+                      if e['type']=='operator_check'][0]['lead_minutes']
+        self.assertEqual(after['epoch'], 2)
+        self.assertEqual((lead_before, lead_after), (34, 126))
+        self.assertNotEqual(before['items'][0]['score'], after['items'][0]['score'])

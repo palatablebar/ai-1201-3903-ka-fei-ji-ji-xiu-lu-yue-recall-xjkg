@@ -10,10 +10,10 @@
 | M1 repair_releases | 增量登记、发布、回滚并记录当前激活代际 | `POST /releases` | `src/brewrescue/repair_releases/contracts.py`  `src/brewrescue/repair_releases/service.py` | `tests/test_repair_releases.py` |
 | M2 parts_recall | 标题、标记、分面独立召回，按有并列处理的 RRF 合并 | `POST /recall-repair` | `src/brewrescue/parts_recall/contracts.py` `src/brewrescue/parts_recall/rank_fusion.py` `src/brewrescue/parts_recall/service.py` | `tests/test_parts_recall.py` |
 | M3 technician_load | 每个来源仅取最新有效观测，由中位数和 MAD 统计预计负载 | `POST /recall-repair` | `src/brewrescue/technician_load/contracts.py` `src/brewrescue/technician_load/load_estimator.py` `src/brewrescue/technician_load/service.py` | `tests/test_technician_load.py` |
-| M4 dispatch_window | 半开预约窗口校验时长、当地禁派时段及履约兼容性 | `POST /recall-repair` | `src/brewrescue/dispatch_window/contracts.py` `src/brewrescue/dispatch_window/time_grid.py` `src/brewrescue/dispatch_window/service.py` | `tests/test_dispatch_window.py` |
+| M4 dispatch_window | 半开预约窗口校验时长、当地禁派时段及履约兼容性；分别核验预装与施工占窗 | `POST /recall-repair` | `src/brewrescue/dispatch_window/contracts.py` `src/brewrescue/dispatch_window/time_grid.py` `src/brewrescue/dispatch_window/service.py` | `tests/test_dispatch_window.py` |
 | M5 repair_mix | 按相关性、覆盖和截止时点重排，候选上限按品类约束 | `POST /recall-repair` | `src/brewrescue/repair_mix/contracts.py` `src/brewrescue/repair_mix/mix.py` `src/brewrescue/repair_mix/service.py` | `tests/test_repair_mix.py` |
 | M6 visit_register | 记录决定与后续结果，按窗口查阅去重后的观测 | `GET /activity` | `src/brewrescue/visit_register/contracts.py`  `src/brewrescue/visit_register/service.py` | `tests/test_visit_register.py` |
-| M7 connector_routes | 搜索备件和转接件的最短可用路径，并合并到店时限 | `POST /recall-repair` | `src/brewrescue/connector_routes/contracts.py` `src/brewrescue/connector_routes/connector_routes_rules.py` | `tests/test_connector_routes.py` |
+| M7 connector_routes | 搜索备件和转接件的最短可用路径，把路程与转接装配耗时扣进到店施工窗 | `POST /recall-repair` | `src/brewrescue/connector_routes/contracts.py` `src/brewrescue/connector_routes/connector_routes_rules.py` | `tests/test_connector_routes.py` |
 
 ## 边界回归
 
@@ -27,5 +27,7 @@
 | TRAP-50 | 通道量纲变更不应改变融合排名 | `src/brewrescue/parts_recall/service.py` | `tests/test_parts_recall.py::TestRetrieval::test_fusion_scale_invariance` |
 | TRAP-53 | 加入其他候选不改变已存在候选的信号 | `src/brewrescue/technician_load/service.py` | `tests/test_technician_load.py::TestSignal::test_candidate_invariance_in_mixed_batch` |
 | TRAP-54 | 修改字典后下游不复用上一份索引 | `src/brewrescue/parts_recall/service.py` | `tests/test_parts_recall.py::TestRetrieval::test_upstream_dictionary_replacement` |
+| TRAP-61 | 派单瞬间空不空不代表到店施工窗可行，须分别核验预装与施工占窗 | `src/brewrescue/dispatch_window/time_grid.py` `src/brewrescue/connector_routes/connector_routes_rules.py` | `tests/test_dispatch_window.py::TestSchedule` `tests/test_connector_routes.py::TestScheduleGate` |
+| TRAP-62 | 上游耗时规则更新后旧排位失效，临期排序与备援配额改判 | `src/brewrescue/connector_routes/service.py` | `tests/test_integration.py::TestEntryPoint::test_timing_rule_update_invalidates_cached_ranking` |
 
 发布安装同一个版本的索引、信号、限制与排序策略。服务以一次读取获得内容和实时限制，每张回执记录使用的版本与激活代际。

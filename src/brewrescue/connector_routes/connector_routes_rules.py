@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 
 from ..model import identifier, integer, mapping, sequence, strings
+from ..dispatch_window.time_grid import evaluate_schedule
 from .contracts import ItemAssessment
 
 
@@ -103,7 +104,7 @@ def spare_limit(config, witness):
     return blocked
 
 
-def check(row, request, rule, route):
+def check(row, request, rule, route, guard=None):
     specification = row['attributes']
     required = request.facets.get('connector')
     travel = integer(specification.get('arrival_minutes',0),'travel time',0,720)
@@ -113,6 +114,7 @@ def check(row, request, rule, route):
     if travel > deadline:
         return ItemAssessment.refuse('ARRIVAL_OUTSIDE_SERVICE_LEVEL')
     note = {'arrival_minutes':travel}
+    assembly = 0
     if required:
         actual = strings(specification.get('connectors',[]),'available connectors',20)
         consumables = set(strings(specification.get('spare_adapters',[]),'spare adapters',30))
@@ -123,8 +125,17 @@ def check(row, request, rule, route):
         if travel+extra>deadline:
             return ItemAssessment.refuse('REPAIR_EXCEEDS_WINDOW')
         travel += extra
+        assembly = extra
         note.update(adapter_count=len(parts), compatible_connector=required, total_minutes=travel)
     if not technician_certified(specification,request,travel):
         return ItemAssessment.refuse('TECHNICIAN_CREDENTIAL_UNAVAILABLE')
+    if guard is not None:
+        # 路程与转接装配耗时扣进到店施工窗：分别核验预装与施工占窗。
+        reason = evaluate_schedule(row, request, guard, travel, assembly)
+        if reason:
+            return ItemAssessment.refuse(reason)
+        note['lead_minutes'] = travel
+        if assembly:
+            note['preassembly_minutes'] = assembly
     note.update(responder_path(note,deadline,travel))
     return ItemAssessment(1.1-.4*travel/deadline,note)

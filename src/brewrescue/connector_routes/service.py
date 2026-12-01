@@ -3,6 +3,7 @@ from dataclasses import replace
 import math
 
 from ..model import ContractError, mapping
+from ..dispatch_window.time_grid import compile_rules
 from .connector_routes_rules import check, settings
 
 
@@ -10,12 +11,17 @@ def validate(body):
     return settings(mapping(body.get('operation', {}), 'operation'))
 
 
+def guard_rules(policy):
+    return compile_rules(mapping(policy.get('guard', {}), 'guard'))
+
+
 def assess(snapshot, request, entries, route):
     limits = validate(snapshot.policy)
+    guard = guard_rules(snapshot.policy)
     accepted, reasons = [], Counter()
     for prior in entries:
         try:
-            verdict = check(prior.row, request, limits, route)
+            verdict = check(prior.row, request, limits, route, guard)
         except ContractError:
             reasons['INVALID_OPERATION_FIELDS'] += 1
             continue
